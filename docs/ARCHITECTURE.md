@@ -8,6 +8,7 @@ Single-file Rust desktop application (`src/main.rs`, ~1300 lines) for viewing ma
   - `tabs: Vec<Tab>` - list of open tabs
   - `active_tab: usize` - index of the currently active tab
   - `dark_mode: bool` - global theme setting
+  - `high_contrast: bool` - high-contrast variant layered on dark mode (pure white-on-black, bold borders); enabling it forces `dark_mode` on (Ctrl+Shift+H)
   - `zoom_level: f32` - global zoom (0.5 to 3.0)
   - `show_outline: bool` - toggle outline sidebar visibility
   - `show_explorer: bool` - toggle file explorer visibility
@@ -32,6 +33,7 @@ Single-file Rust desktop application (`src/main.rs`, ~1300 lines) for viewing ma
 
 - **PersistedState**: Serializable struct for session persistence:
   - `dark_mode: Option<bool>`
+  - `high_contrast: Option<bool>` - high-contrast mode toggle
   - `zoom_level: Option<f32>`
   - `show_outline: Option<bool>`
   - `show_explorer: Option<bool>` - file explorer visibility

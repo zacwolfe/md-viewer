@@ -43,6 +43,7 @@ The find bar also has on-screen `↑` and `↓` buttons next to the match count 
 | Shortcut | Action |
 |----------|--------|
 | Ctrl+D | Toggle dark/light mode |
+| Ctrl+Shift+H | Toggle high-contrast mode (forces dark mode on) |
 | Ctrl+Shift+E | Toggle file explorer |
 | Ctrl+Shift+O | Toggle outline sidebar |
 | Ctrl++ / Ctrl+= | Zoom in |

@@ -225,6 +225,7 @@ fn format_relative_time(epoch_secs: u64, now: u64) -> String {
 #[derive(Serialize, Deserialize, Default)]
 struct PersistedState {
     dark_mode: Option<bool>,
+    high_contrast: Option<bool>,
     zoom_level: Option<f32>,
     show_outline: Option<bool>,
     full_width_content: Option<bool>,
@@ -1401,6 +1402,9 @@ struct MarkdownApp {
     tabs: Vec<Tab>,
     active_tab: usize,
     dark_mode: bool,
+    // High-contrast layers on top of dark mode: pure white-on-black, bolder
+    // borders. Only meaningful when dark_mode is on.
+    high_contrast: bool,
     zoom_level: f32,
     show_outline: bool,
     full_width_content: bool,
@@ -1428,6 +1432,7 @@ struct MarkdownApp {
     egui_ctx: egui::Context,
     // Track state to avoid unconditional repaints
     last_applied_dark_mode: Option<bool>,
+    last_applied_high_contrast: Option<bool>,
     last_window_title: String,
     title_dirty: bool,
     /// Cached set of open tab paths for file explorer highlighting (avoids per-frame syscalls)
@@ -1497,6 +1502,7 @@ impl MarkdownApp {
         let dark_mode = persisted
             .dark_mode
             .unwrap_or_else(|| cc.egui_ctx.style().visuals.dark_mode);
+        let high_contrast = persisted.high_contrast.unwrap_or(false);
         let zoom_level = persisted.zoom_level.unwrap_or(1.0).clamp(0.5, 3.0);
         let show_outline = persisted.show_outline.unwrap_or(true);
         let full_width_content = persisted.full_width_content.unwrap_or(false);
@@ -1572,6 +1578,7 @@ impl MarkdownApp {
             tabs,
             active_tab,
             dark_mode,
+            high_contrast,
             zoom_level,
             show_outline,
             full_width_content,
@@ -1590,6 +1597,7 @@ impl MarkdownApp {
             is_virtual_display,
             egui_ctx: cc.egui_ctx.clone(),
             last_applied_dark_mode: None,
+            last_applied_high_contrast: None,
             last_window_title: String::new(),
             title_dirty: true,
             open_tab_paths: HashSet::new(),
@@ -3574,6 +3582,7 @@ impl eframe::App for MarkdownApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let state = PersistedState {
             dark_mode: Some(self.dark_mode),
+            high_contrast: Some(self.high_contrast),
             zoom_level: Some(self.zoom_level),
             show_outline: Some(self.show_outline),
             full_width_content: Some(self.full_width_content),
@@ -3632,10 +3641,32 @@ impl eframe::App for MarkdownApp {
             std::thread::sleep(Duration::from_millis(16)); // ~60 FPS cap
         }
 
-        // Apply theme settings only when dark_mode changes
-        if self.last_applied_dark_mode != Some(self.dark_mode) {
+        // Apply theme settings only when dark_mode or high_contrast changes
+        if self.last_applied_dark_mode != Some(self.dark_mode)
+            || self.last_applied_high_contrast != Some(self.high_contrast)
+        {
             self.last_applied_dark_mode = Some(self.dark_mode);
-            let visuals = if self.dark_mode {
+            self.last_applied_high_contrast = Some(self.high_contrast);
+            let visuals = if self.dark_mode && self.high_contrast {
+                // High-contrast dark: pure white-on-black, bold borders.
+                // ~21:1 contrast (WCAG AAA) vs the soft 13:1 of normal dark.
+                let mut v = egui::Visuals::dark();
+                v.panel_fill = egui::Color32::BLACK;
+                v.window_fill = egui::Color32::BLACK;
+                v.extreme_bg_color = egui::Color32::BLACK;
+                v.override_text_color = Some(egui::Color32::WHITE);
+                v.hyperlink_color = egui::Color32::from_rgb(0x66, 0xCC, 0xFF);
+                // Brighten widget borders/fills so controls stand out on black.
+                let white = egui::Color32::WHITE;
+                v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, white);
+                v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, white);
+                v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, white);
+                v.widgets.hovered.bg_stroke = egui::Stroke::new(2.0, white);
+                v.widgets.active.bg_stroke = egui::Stroke::new(2.0, white);
+                v.window_stroke = egui::Stroke::new(1.0, white);
+                v.selection.stroke = egui::Stroke::new(1.0, white);
+                v
+            } else if self.dark_mode {
                 let mut v = egui::Visuals::dark();
                 v.panel_fill = egui::Color32::from_rgb(0x12, 0x12, 0x12);
                 v.window_fill = egui::Color32::from_rgb(0x12, 0x12, 0x12);
@@ -3669,6 +3700,7 @@ impl eframe::App for MarkdownApp {
         let mut open_dialog = false;
         let mut toggle_watch = false;
         let mut toggle_dark = false;
+        let mut toggle_high_contrast = false;
         let mut toggle_outline = false;
         let mut toggle_explorer = false;
         let mut quit_app = false;
@@ -3777,8 +3809,12 @@ impl eframe::App for MarkdownApp {
                     go_forward = true;
                 }
                 // Ctrl+D: Toggle dark mode
-                if i.modifiers.ctrl && i.key_pressed(egui::Key::D) {
+                if i.modifiers.ctrl && !i.modifiers.shift && i.key_pressed(egui::Key::D) {
                     toggle_dark = true;
+                }
+                // Ctrl+Shift+H: Toggle high-contrast (forces dark mode on)
+                if i.modifiers.ctrl && i.modifiers.shift && i.key_pressed(egui::Key::H) {
+                    toggle_high_contrast = true;
                 }
                 // Ctrl+Q: Quit
                 if i.modifiers.ctrl && i.key_pressed(egui::Key::Q) {
@@ -3860,6 +3896,13 @@ impl eframe::App for MarkdownApp {
         }
         if toggle_dark {
             self.dark_mode = !self.dark_mode;
+        }
+        if toggle_high_contrast {
+            self.high_contrast = !self.high_contrast;
+            // High-contrast only layers on dark mode; turning it on forces dark.
+            if self.high_contrast {
+                self.dark_mode = true;
+            }
         }
         if toggle_outline {
             self.show_outline = !self.show_outline;
@@ -4063,6 +4106,28 @@ impl eframe::App for MarkdownApp {
                     );
                     if theme_btn.clicked() {
                         self.dark_mode = !self.dark_mode;
+                        ui.close();
+                    }
+
+                    let hc_text = if self.high_contrast {
+                        "✓ High Contrast"
+                    } else {
+                        "High Contrast"
+                    };
+                    let hc_btn =
+                        ui.add(egui::Button::new(hc_text).shortcut_text("Ctrl+Shift+H"));
+                    #[cfg(feature = "mcp")]
+                    self.mcp_bridge.register_widget(
+                        "Menu: View → High Contrast",
+                        "button",
+                        &hc_btn,
+                        Some(if self.high_contrast { "on" } else { "off" }),
+                    );
+                    if hc_btn.clicked() {
+                        self.high_contrast = !self.high_contrast;
+                        if self.high_contrast {
+                            self.dark_mode = true;
+                        }
                         ui.close();
                     }
 
